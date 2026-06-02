@@ -1,0 +1,4 @@
+node_modules/
+*.pem
+nginx/cert.pem
+nginx/key.pem

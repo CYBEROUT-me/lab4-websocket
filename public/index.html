@@ -1,0 +1,497 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Lab 4 — Secure WebSocket / Crypto Prices</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    font-family: 'Segoe UI', system-ui, sans-serif;
+    background: #0d1117;
+    color: #c9d1d9;
+    min-height: 100vh;
+  }
+
+  header {
+    background: #161b22;
+    border-bottom: 1px solid #30363d;
+    padding: 12px 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  header h1 { font-size: 18px; color: #f0f6fc; }
+
+  #auth-status {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    font-size: 14px;
+  }
+
+  #user-badge {
+    background: #21262d;
+    border: 1px solid #30363d;
+    border-radius: 20px;
+    padding: 4px 14px;
+    color: #58a6ff;
+    display: none;
+  }
+
+  button {
+    cursor: pointer;
+    border: none;
+    border-radius: 6px;
+    font-size: 13px;
+    padding: 6px 14px;
+    transition: opacity .2s;
+  }
+  button:hover { opacity: .85; }
+  button:disabled { opacity: .4; cursor: default; }
+
+  .btn-primary  { background: #238636; color: #fff; }
+  .btn-danger   { background: #da3633; color: #fff; }
+  .btn-outline  { background: transparent; color: #58a6ff; border: 1px solid #30363d; }
+  .btn-blue     { background: #1f6feb; color: #fff; }
+
+  main { max-width: 960px; margin: 32px auto; padding: 0 20px; }
+
+  .card {
+    background: #161b22;
+    border: 1px solid #30363d;
+    border-radius: 10px;
+    padding: 20px 24px;
+    margin-bottom: 20px;
+  }
+
+  .card h2 { font-size: 15px; color: #f0f6fc; margin-bottom: 14px; }
+
+  /* Symbol selector */
+  .symbol-grid {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+
+  .symbol-btn {
+    background: #21262d;
+    border: 2px solid #30363d;
+    color: #8b949e;
+    border-radius: 8px;
+    padding: 8px 18px;
+    font-size: 14px;
+    font-weight: 600;
+    transition: all .15s;
+  }
+  .symbol-btn.selected {
+    border-color: #1f6feb;
+    color: #58a6ff;
+    background: #1c2a3a;
+  }
+
+  /* Connection controls */
+  .controls { display: flex; align-items: center; gap: 12px; margin-top: 16px; }
+
+  #ws-status {
+    font-size: 13px;
+    padding: 4px 12px;
+    border-radius: 20px;
+    background: #21262d;
+    border: 1px solid #30363d;
+  }
+  #ws-status.connected    { color: #3fb950; border-color: #3fb950; }
+  #ws-status.connecting   { color: #d29922; border-color: #d29922; }
+  #ws-status.disconnected { color: #8b949e; }
+  #ws-status.error        { color: #f85149; border-color: #f85149; }
+
+  /* Price table */
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 14px;
+  }
+  th {
+    text-align: left;
+    color: #8b949e;
+    font-weight: 500;
+    padding: 8px 12px;
+    border-bottom: 1px solid #21262d;
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: .05em;
+  }
+  td {
+    padding: 10px 12px;
+    border-bottom: 1px solid #21262d;
+  }
+  tr:last-child td { border-bottom: none; }
+
+  .price-cell { font-size: 16px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .change-up   { color: #3fb950; }
+  .change-down { color: #f85149; }
+  .change-flat { color: #8b949e; }
+
+  .flash { animation: flash-bg .4s ease; }
+  @keyframes flash-bg {
+    0%   { background: #1c2a3a; }
+    100% { background: transparent; }
+  }
+
+  .symbol-label {
+    font-weight: 700;
+    font-size: 15px;
+    color: #f0f6fc;
+  }
+  .symbol-base  { color: #f0f6fc; }
+  .symbol-quote { color: #8b949e; font-size: 12px; }
+
+  #empty-state {
+    text-align: center;
+    color: #8b949e;
+    padding: 40px;
+    font-size: 14px;
+  }
+
+  /* Log */
+  #log {
+    background: #0d1117;
+    border: 1px solid #21262d;
+    border-radius: 6px;
+    padding: 12px;
+    height: 120px;
+    overflow-y: auto;
+    font-family: 'Cascadia Code', 'Fira Code', monospace;
+    font-size: 12px;
+    color: #8b949e;
+  }
+  #log .log-info  { color: #58a6ff; }
+  #log .log-ok    { color: #3fb950; }
+  #log .log-error { color: #f85149; }
+
+  .not-logged-in {
+    text-align: center;
+    padding: 60px 20px;
+    color: #8b949e;
+  }
+  .not-logged-in h2 { font-size: 22px; color: #f0f6fc; margin-bottom: 10px; }
+  .not-logged-in p  { margin-bottom: 24px; }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>Lab 4 — Secure WebSocket &amp; Crypto Prices</h1>
+  <div id="auth-status">
+    <span id="user-badge"></span>
+    <button class="btn-primary"  id="btn-login"  onclick="login()" style="display:none">Login via Casdoor</button>
+    <button class="btn-danger"   id="btn-logout" onclick="logout()" style="display:none">Logout</button>
+  </div>
+</header>
+
+<main id="app">
+  <div class="not-logged-in">
+    <h2>Завантаження...</h2>
+  </div>
+</main>
+
+<!-- protobufjs browser bundle -->
+<script src="https://cdn.jsdelivr.net/npm/protobufjs@7/dist/protobuf.min.js"></script>
+<script>
+'use strict';
+
+// ── Protobuf ─────────────────────────────────────────────────────────────
+let ServerMessage, ClientMessage;
+
+async function initProto() {
+  const root = await protobuf.load('/proto/market.proto');
+  ServerMessage = root.lookupType('market.ServerMessage');
+  ClientMessage = root.lookupType('market.ClientMessage');
+}
+
+// ── State ─────────────────────────────────────────────────────────────────
+let ws          = null;
+let selectedSym = new Set();
+const SYMBOLS   = ['BTCUSDT','ETHUSDT','BNBUSDT','XRPUSDT','ADAUSDT'];
+const prices    = {};  // symbol → { price, changePercent, volume, ts }
+
+// ── Auth ──────────────────────────────────────────────────────────────────
+function login()  { window.location.href = '/login'; }
+function logout() {
+  document.cookie = 'token=; Max-Age=0; Path=/';
+  window.location.reload();
+}
+
+async function checkAuth() {
+  try {
+    const r = await fetch('/user-info', { credentials: 'include' });
+    if (r.ok) return await r.json();
+  } catch {}
+  return null;
+}
+
+// ── Log ───────────────────────────────────────────────────────────────────
+function addLog(msg, type = 'info') {
+  const el = document.getElementById('log');
+  if (!el) return;
+  const line = document.createElement('div');
+  line.className = `log-${type}`;
+  const ts = new Date().toLocaleTimeString('uk');
+  line.textContent = `[${ts}] ${msg}`;
+  el.appendChild(line);
+  el.scrollTop = el.scrollHeight;
+}
+
+// ── WebSocket ─────────────────────────────────────────────────────────────
+function setStatus(text, cls) {
+  const el = document.getElementById('ws-status');
+  if (!el) return;
+  el.textContent = text;
+  el.className   = cls;
+}
+
+function connectWS() {
+  if (ws && ws.readyState <= WebSocket.OPEN) return;
+
+  setStatus('Connecting…', 'connecting');
+  addLog('Connecting to wss://localhost:3000/ws …');
+
+  ws = new WebSocket(`wss://${location.host}/ws`);
+  ws.binaryType = 'arraybuffer';
+
+  ws.onopen = () => {
+    setStatus('Connected', 'connected');
+    addLog('WebSocket opened (TLS)', 'ok');
+    document.getElementById('btn-connect').style.display    = 'none';
+    document.getElementById('btn-disconnect').style.display = '';
+
+    // Subscribe to currently selected symbols
+    if (selectedSym.size) sendSubscribe([...selectedSym]);
+  };
+
+  ws.onmessage = (event) => {
+    try {
+      const msg = ServerMessage.decode(new Uint8Array(event.data));
+      handleServerMessage(msg);
+    } catch (e) {
+      addLog('Decode error: ' + e.message, 'error');
+    }
+  };
+
+  ws.onerror = () => {
+    setStatus('Error', 'error');
+    addLog('WebSocket error', 'error');
+  };
+
+  ws.onclose = (e) => {
+    setStatus('Disconnected', 'disconnected');
+    addLog(`WebSocket closed (code ${e.code})`);
+    document.getElementById('btn-connect').style.display    = '';
+    document.getElementById('btn-disconnect').style.display = 'none';
+  };
+}
+
+function disconnectWS() {
+  if (ws) { ws.close(); ws = null; }
+}
+
+function sendSubscribe(symbols) {
+  if (!ws || ws.readyState !== WebSocket.OPEN) return;
+  const msg     = ClientMessage.create({ type: 'subscribe', symbols });
+  const encoded = ClientMessage.encode(msg).finish();
+  ws.send(encoded);
+  addLog(`Subscribed: ${symbols.join(', ')}`);
+}
+
+function sendUnsubscribe(symbols) {
+  if (!ws || ws.readyState !== WebSocket.OPEN) return;
+  const msg     = ClientMessage.create({ type: 'unsubscribe', symbols });
+  const encoded = ClientMessage.encode(msg).finish();
+  ws.send(encoded);
+}
+
+// ── Server message handler ────────────────────────────────────────────────
+function handleServerMessage(msg) {
+  if (msg.type === 'price_update' && msg.priceUpdate) {
+    const u = msg.priceUpdate;
+    prices[u.symbol] = {
+      price:         u.price,
+      changePercent: u.changePercent,
+      volume:        u.volume,
+      ts:            Number(u.timestamp),
+    };
+    renderRow(u.symbol);
+  } else if (msg.type === 'connected') {
+    addLog(msg.message, 'ok');
+  } else if (msg.type === 'subscribed' || msg.type === 'unsubscribed') {
+    addLog(msg.message, 'info');
+  }
+}
+
+// ── UI: Symbol Toggle ─────────────────────────────────────────────────────
+function toggleSymbol(sym) {
+  const btn = document.getElementById(`sym-${sym}`);
+  if (selectedSym.has(sym)) {
+    selectedSym.delete(sym);
+    btn.classList.remove('selected');
+    sendUnsubscribe([sym]);
+    clearRow(sym);
+  } else {
+    selectedSym.add(sym);
+    btn.classList.add('selected');
+    if (ws && ws.readyState === WebSocket.OPEN) sendSubscribe([sym]);
+    ensureRow(sym);
+  }
+}
+
+// ── UI: Table Rendering ───────────────────────────────────────────────────
+function ensureRow(sym) {
+  const tbody = document.getElementById('price-tbody');
+  if (!tbody) return;
+  if (document.getElementById(`row-${sym}`)) return;
+
+  const [base, quote] = sym.endsWith('USDT')
+    ? [sym.slice(0, -4), 'USDT']
+    : [sym, ''];
+
+  const tr = document.createElement('tr');
+  tr.id = `row-${sym}`;
+  tr.innerHTML = `
+    <td><span class="symbol-base">${base}</span><span class="symbol-quote">/${quote}</span></td>
+    <td class="price-cell" id="price-${sym}">—</td>
+    <td id="change-${sym}" class="change-flat">—</td>
+    <td id="volume-${sym}" style="color:#8b949e">—</td>
+    <td id="time-${sym}"   style="color:#8b949e;font-size:12px">—</td>
+  `;
+  tbody.appendChild(tr);
+
+  const empty = document.getElementById('empty-state');
+  if (empty) empty.style.display = 'none';
+
+  if (prices[sym]) renderRow(sym);
+}
+
+function clearRow(sym) {
+  const tr = document.getElementById(`row-${sym}`);
+  if (tr) tr.remove();
+  const tbody = document.getElementById('price-tbody');
+  if (tbody && !tbody.querySelector('tr')) {
+    document.getElementById('empty-state').style.display = '';
+  }
+}
+
+function renderRow(sym) {
+  const data = prices[sym];
+  if (!data) return;
+
+  ensureRow(sym);
+
+  const pct   = parseFloat(data.changePercent);
+  const cls   = pct > 0 ? 'change-up' : pct < 0 ? 'change-down' : 'change-flat';
+  const sign  = pct > 0 ? '+' : '';
+  const price = parseFloat(data.price);
+  const priceStr = price > 100
+    ? price.toLocaleString('en', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+    : price.toLocaleString('en', { minimumFractionDigits: 4, maximumFractionDigits: 5 });
+
+  const priceEl  = document.getElementById(`price-${sym}`);
+  const changeEl = document.getElementById(`change-${sym}`);
+  const volEl    = document.getElementById(`volume-${sym}`);
+  const timeEl   = document.getElementById(`time-${sym}`);
+
+  if (priceEl) {
+    priceEl.textContent = `$${priceStr}`;
+    const row = document.getElementById(`row-${sym}`);
+    row?.classList.remove('flash');
+    void row?.offsetWidth;
+    row?.classList.add('flash');
+  }
+  if (changeEl) { changeEl.textContent = `${sign}${pct.toFixed(2)}%`; changeEl.className = cls; }
+  if (volEl)    { volEl.textContent = Number(data.volume).toLocaleString('en', { maximumFractionDigits: 0 }); }
+  if (timeEl)   { timeEl.textContent = new Date(data.ts).toLocaleTimeString('uk'); }
+}
+
+// ── Render main app ───────────────────────────────────────────────────────
+function renderApp(user) {
+  document.getElementById('user-badge').textContent = user.name || user.email;
+  document.getElementById('user-badge').style.display = '';
+  document.getElementById('btn-logout').style.display  = '';
+  document.getElementById('btn-login').style.display   = 'none';
+
+  document.getElementById('app').innerHTML = `
+    <div class="card">
+      <h2>Монети для відстеження</h2>
+      <div class="symbol-grid">
+        ${SYMBOLS.map(s => `
+          <button class="symbol-btn" id="sym-${s}" onclick="toggleSymbol('${s}')">
+            ${s.replace('USDT', '')} / USDT
+          </button>`).join('')}
+      </div>
+      <div class="controls">
+        <button class="btn-blue"    id="btn-connect"    onclick="connectWS()">Підключитись до WebSocket</button>
+        <button class="btn-danger"  id="btn-disconnect" onclick="disconnectWS()" style="display:none">Відключитись</button>
+        <span id="ws-status" class="disconnected">Не підключено</span>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Ціни в реальному часі</h2>
+      <div id="empty-state">Оберіть монети та підключіться до WebSocket</div>
+      <table id="price-table" style="display:none">
+        <thead>
+          <tr>
+            <th>Монета</th>
+            <th>Ціна (USD)</th>
+            <th>Зміна 24h</th>
+            <th>Обсяг 24h</th>
+            <th>Оновлено</th>
+          </tr>
+        </thead>
+        <tbody id="price-tbody"></tbody>
+      </table>
+    </div>
+
+    <div class="card">
+      <h2>WebSocket лог</h2>
+      <div id="log"></div>
+    </div>
+  `;
+
+  // Show table when rows exist — hook up MutationObserver
+  const tbody = document.getElementById('price-tbody');
+  const table = document.getElementById('price-table');
+  const observer = new MutationObserver(() => {
+    table.style.display = tbody.children.length ? '' : 'none';
+  });
+  observer.observe(tbody, { childList: true });
+}
+
+function renderLoginPage() {
+  document.getElementById('btn-login').style.display  = '';
+  document.getElementById('btn-logout').style.display = 'none';
+  document.getElementById('app').innerHTML = `
+    <div class="not-logged-in">
+      <h2>Lab 4 — WebSocket + Protobuf</h2>
+      <p>Увійдіть через Casdoor (OIDC), щоб підключитись до WebSocket-стріму крипто-курсів.</p>
+      <button class="btn-primary" onclick="login()" style="font-size:15px;padding:10px 28px">
+        Увійти через Casdoor
+      </button>
+    </div>
+  `;
+}
+
+// ── Bootstrap ─────────────────────────────────────────────────────────────
+(async () => {
+  await initProto();
+  const user = await checkAuth();
+  if (user) {
+    renderApp(user);
+  } else {
+    renderLoginPage();
+  }
+})();
+</script>
+</body>
+</html>

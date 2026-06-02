@@ -1,0 +1,15 @@
+{
+  "name": "lab4-websocket",
+  "version": "1.0.0",
+  "description": "Lab 4: Secure real-time WebSocket communication with Protobuf",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "generate-certs": "node generate-certs.js"
+  },
+  "dependencies": {
+    "protobufjs": "^7.4.0",
+    "selfsigned": "^2.4.1",
+    "ws": "^8.18.0"
+  }
+}

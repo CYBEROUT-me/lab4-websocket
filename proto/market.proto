@@ -1,0 +1,21 @@
+syntax = "proto3";
+package market;
+
+message PriceUpdate {
+  string symbol         = 1;
+  string price          = 2;
+  string change_percent = 3;
+  int64  timestamp      = 4;
+  string volume         = 5;
+}
+
+message ClientMessage {
+  string           type    = 1;
+  repeated string  symbols = 2;
+}
+
+message ServerMessage {
+  string      type         = 1;
+  PriceUpdate price_update = 2;
+  string      message      = 3;
+}
